@@ -1,0 +1,19 @@
+# Defaults for scripts/run_method.py.
+# Override on the command line rather than editing this file per experiment.
+
+seed: 0
+dev_size: 100            # RAMDocs validation questions, used to choose read-out settings
+
+model: Qwen/Qwen2.5-1.5B-Instruct        # Pass B scorer
+candidate_model: Qwen/Qwen2.5-7B-Instruct # Pass A generator; may differ from the scorer
+
+pass_a:
+  n_full: 5             # also feeds the semantic-entropy baseline
+  temperature: 0.7
+  nli_model: cross-encoder/nli-deberta-v3-large
+
+pass_b:
+  n_masks: 64           # every scorer in the report uses 64
+
+# The lasso penalty (alpha = 0.05) is fixed in scripts/analyze.py; read-out settings are chosen
+# on the validation split by the evaluation scripts.
