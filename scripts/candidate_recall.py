@@ -1,4 +1,4 @@
-"""Candidate recall of Pass A on RAMDocs (Section 6 and Appendix E): the ceiling on detection and localization.
+"""Candidate recall of Pass A on RAMDocs (Section 6 and the Implementation Details appendix): the ceiling on detection and localization.
 
     python scripts/candidate_recall.py [--generator Qwen2.5-7B-Instruct]
     -> outputs/candidate_recall_{generator}.json

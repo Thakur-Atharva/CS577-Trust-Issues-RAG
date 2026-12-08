@@ -1,4 +1,4 @@
-"""Figure 4 (Appendix B): what Qwen2.5-7B answers with and without the conflicting documents.
+"""Figure 4 (Motivation Measurement appendix): what Qwen2.5-7B answers with and without the conflicting documents.
 
     python scripts/figure4_motivation.py     # from outputs/motivation_Qwen2.5-7B-Instruct.json (scripts/motivation_stats.py)
     -> outputs/report/figure4_motivation.{png,pdf}

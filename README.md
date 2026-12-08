@@ -125,7 +125,7 @@ GPU floating-point results depend slightly on the hardware and on batching, so r
 ours in the last digits. The bootstrap intervals use fixed seeds. Two kinds of numbers in the report were not
 computed from the caches that these scripts produce. First, the NatConfQA results for the 0.5B and 3B scorers
 come from an earlier run of the same detection protocol on another machine, which did not include the NLI
-baseline; Appendix D of the report says so. A rerun computes them with the scripts here. Second, the seconds
+baseline; the report's Full Detection Results appendix says so. A rerun computes them with the scripts here. Second, the seconds
 per question in Section 5.4 were measured on one RTX 4090 with 64 masks. A rerun records its own timings, on
 its own GPU, as `seconds_median` in each `outputs/detection/` file.
 
@@ -133,14 +133,14 @@ its own GPU, as `seconds_median` in each `outputs/detection/` file.
 
 | Report | Script | Result file in `outputs/` |
 |---|---|---|
-| Table 1, Figure 3, Appendix D (detection) | `evaluate_detection.py` | `detection/{dataset}_{scorer}.json` |
+| Table 1, Figure 3, Full Detection Results appendix | `evaluate_detection.py` | `detection/{dataset}_{scorer}.json` |
 | Table 1, Table 2 (side F1) | `evaluate_sides.py` | `side_f1/{scorer}.json` |
 | Section 5.3 (injection control) | `evaluate_detection.py` | `detection/ramdocs_Qwen2.5-1.5B-Instruct.json`, key `injection` |
 | Section 5.4 (asking larger models; own candidates) | `compare_models.py`; `evaluate_detection.py` and `evaluate_sides.py` on `Qwen2.5-1.5B-Instruct_selfcand` | `compare_models.json`; the `detection/` and `side_f1/` files ending in `_selfcand` |
 | Section 5.4 (seconds per question) | `evaluate_detection.py` | `detection/ramdocs_Qwen2.5-1.5B-Instruct.json`, key `seconds_median` |
 | Section 6 (read-out setting of the 7B scorer on NatConfQA) | `setting_stability.py` | `setting_stability.json` |
-| Section 6 and Appendix E (candidate lists) | `candidate_recall.py` | `candidate_recall_{generator}.json` |
-| Appendix E (settings, question types, redundancy, mask count) | `extra_analyses.py` | `extra_analyses_Qwen2.5-1.5B-Instruct.json` |
+| Section 6 and Implementation Details appendix (candidate lists) | `candidate_recall.py` | `candidate_recall_{generator}.json` |
+| Implementation Details appendix (settings, question types, redundancy, mask count) | `extra_analyses.py` | `extra_analyses_Qwen2.5-1.5B-Instruct.json` |
 | Introduction, Figure 4 (motivation) | `motivation_stats.py` | `motivation_Qwen2.5-7B-Instruct.json` |
 | Figure 2 | `figure2_method.py` | reads `cache/` directly |
 

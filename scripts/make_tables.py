@@ -6,10 +6,10 @@ The .tex files have the names the report's LaTeX source includes (rows only; the
     table1_same_model.tex          Table 1: the same 1.5B model read in different ways (RAMDocs)
     table2_sidef1_by_size.tex      Table 2: detection / side F1 by scorer (RAMDocs)
     tableC_ramdocs.tex, tableC_natconfqa.tex, tableC_*_n.tex
-                                   Appendix D: every method x every scorer, matched AUROC, and the test counts
-    tableD_settings.tex            Appendix E: read-out settings chosen on the validation split
+                                   Full Detection Results appendix: every method x every scorer, matched AUROC, and the test counts
+    tableD_settings.tex            Implementation Details appendix: read-out settings chosen on the validation split
     tableD_analyses.tex, tableD_sweep.tex
-                                   Appendix E: question type and redundancy analyses; mask-count sweep (1.5B)
+                                   Implementation Details appendix: question type and redundancy analyses; mask-count sweep (1.5B)
     numbers_in_text.md             the results quoted in the text, each with the file it comes from
 """
 
@@ -90,7 +90,7 @@ def main():
         lines.append(f"{lab} & " + " & ".join(f"{f(a)} / {f(b)}" for a, b in cells) + " \\\\")
     (out_dir / "table2_sidef1_by_size.tex").write_text("\n".join(lines) + "\n")
 
-    # Appendix D: every method x every scorer, matched AUROC.
+    # Full Detection Results appendix: every method x every scorer, matched AUROC.
     METHODS = [("ours_m2", "Random masks, $M_2$ (ours)"), ("ours_rho", "Random masks, $\\rho$"),
                ("ours_opposition", "Random masks, opposition"), ("judge_same_model", "Ask the same model (yes/no)"),
                ("leave_one_out", "Delete one document at a time"), ("solo_full", "Answer probabilities per document"),
@@ -108,7 +108,7 @@ def main():
         (out_dir / f"tableC_{ds}.tex").write_text("\n".join(lines) + "\n")
         (out_dir / f"tableC_{ds}_n.tex").write_text(", ".join(f"{v} {k.replace('_', ' ')}" for k, v in n.items()) + "\n")
 
-    # Appendix E: read-out settings chosen on the validation split (RAMDocs).
+    # Implementation Details appendix: read-out settings chosen on the validation split (RAMDocs).
     NORM = {"raw": "raw", "norm": "normalized"}
     SPREAD = {"range": "range", "margin": "margin", "pospull": "positive push"}
     lines = []
@@ -122,7 +122,7 @@ def main():
                      f"{SPREAD[sfm[0]]}, $\\tau={sfm[1]:g}$ \\\\")
     (out_dir / "tableD_settings.tex").write_text("\n".join(lines) + "\n")
 
-    # Appendix E: question type and redundancy analyses, and the mask-count sweep (1.5B).
+    # Implementation Details appendix: question type and redundancy analyses, and the mask-count sweep (1.5B).
     A = load(f"extra_analyses_{MAIN}.json")
     if A:
         bt, sfa = A["detection_by_type"], A["side_f1"]
@@ -222,7 +222,7 @@ def main():
                  f"`seconds_median`; the report's figures were measured on one RTX 4090): masks, including Pass A, "
                  f"{m['ours_m2']['seconds_median']:.1f}; asking {m['judge_same_model']['seconds_median']:.2f}")
     T.append("")
-    T.append("## Section 6 and Appendix E, candidate lists (candidate_recall_*.json, test split)")
+    T.append("## Section 6 and the Implementation Details appendix, candidate lists (candidate_recall_*.json, test split)")
     for g in ("Qwen2.5-7B-Instruct", "Qwen2.5-1.5B-Instruct"):
         c = load(f"candidate_recall_{g}.json")
         if c:

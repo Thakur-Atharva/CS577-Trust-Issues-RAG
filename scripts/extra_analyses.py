@@ -1,4 +1,4 @@
-"""Appendix analyses for one scorer (Appendix E, Table "analyses" and the mask-count sweep).
+"""Appendix analyses for one scorer (Implementation Details appendix: the analyses table and the mask-count sweep).
 
     python scripts/extra_analyses.py --scorer Qwen2.5-1.5B-Instruct
     -> outputs/extra_analyses_{scorer}.json, and a summary on stdout
