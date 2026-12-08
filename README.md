@@ -8,6 +8,11 @@ answers, and it says which document supports which answer. A small open model sc
 by teacher forcing while random subsets of the documents are hidden. A sparse linear fit then estimates each
 document's effect on each answer, and documents that raise different answers are on different sides.
 
+Our report, [Trust Issues: Pinpointing Where Retrieved Evidence Disagrees](report/Trust_Issues_report.pdf),
+describes the method and the results. The section, table, figure and appendix names in this README refer to
+that report. Its LaTeX source is in `report/`, and the files in `report/tables/` and `report/figures/` are the
+ones that `scripts/make_report.sh` writes to `outputs/report/`.
+
 The README covers three tasks, from cheapest to most expensive:
 
 1. setting up the environment (`setup.sh`, a few minutes);
@@ -182,6 +187,7 @@ scripts/
   show_question.py               print one question's effect table, sides and M2
   reproduce_gpu.sh, reproduce_cpu.sh, smoke_test.sh, download_data.py
 tests/                           unit tests (the GPU tests are marked `gpu`)
+report/                          the report: PDF, LaTeX source, and the tables and figures it includes
 ```
 
 ## License

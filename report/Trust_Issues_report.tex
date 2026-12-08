@@ -1,0 +1,560 @@
+% Trust Issues: Pinpointing Where Retrieved Evidence Disagrees.
+% The files in tables/ and figures/ are the ones that scripts/make_report.sh writes to outputs/report/.
+% Build: pdflatex Trust_Issues_report && bibtex Trust_Issues_report && pdflatex Trust_Issues_report
+%        && pdflatex Trust_Issues_report
+\documentclass[11pt]{article}
+\usepackage[preprint]{acl}
+\usepackage{times}
+\usepackage{latexsym}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{microtype}
+\usepackage{inconsolata}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{xcolor}
+\usepackage{enumitem}
+\usepackage{float}
+\setlist{nosep,leftmargin=*}
+\raggedbottom
+
+% Primitive input, so booktabs rules work after a table body read from a file.
+\makeatletter\newcommand{\inputtab}[1]{\@@input #1 }\makeatother
+
+\title{Trust Issues: Pinpointing Where Retrieved Evidence Disagrees}
+
+\author{Kaivalya Agrawal \\ Purdue University \\ \texttt{agraw201@purdue.edu} \And
+        Atharva Thakur \\ Purdue University \\ \texttt{thakur27@purdue.edu} \And
+        Devansh Khandelwal \\ Purdue University \\ \texttt{khanded@purdue.edu}}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Retrieval-augmented generation (RAG) systems answer questions from retrieved documents, and these documents
+often disagree. When they do, the model typically commits to one answer without indicating that its sources
+conflict. We study whether a small language model can detect such conflicts, and identify which document
+supports which answer, without any training. Asking the model directly fails at this scale. When Qwen2.5-1.5B
+is shown all of the documents and asked whether they conflict, its classification yields an AUROC of only 0.53
+on RAMDocs, close to chance. The same model is far more informative when we (1) hide random subsets of the
+documents, (2) record the probability the model assigns to each candidate answer under each subset, (3) fit a
+sparse linear model and use it to (4) estimate each document's effect on each answer (its Banzhaf value). The
+resulting table of effects detects conflicts with an AUROC of 0.81, places documents on the correct side of
+the conflict with an F1 of 0.80, and, unlike pairwise natural language inference, is unaffected by
+contradictions unrelated to the question. We show that random masks stay strong on both detection and
+localization at all five sizes we tested.
+\end{abstract}
+
+%=====================================================================
+\section{Introduction}
+
+A retrieval-augmented generation (RAG) system answers from whatever its retriever returns
+\citep{lewis2020rag}, and the returned documents often disagree \citep{xu2024survey}. Asked when the Dallas
+County Courthouse in Adel, Iowa was built, a RAMDocs question \citep{wang2025ramdocs}, retrieval yields one
+document that says 1902 and another that says 1885. Whichever date the model chooses, a check of whether the
+answer is supported by a retrieved source always passes. Models rarely flag such disagreement on their own,
+instead remaining confident \citep{chen2022rich} and committing to a single answer \citep{wang2025ramdocs}.
+
+The disagreement is costly. On the 241 RAMDocs questions (of 500) whose documents include planted
+misinformation, Qwen2.5-7B-Instruct gives a correct answer 57\% of the time, compared to 84\% once the
+conflict is removed (Appendix Figure~\ref{fig:motivation}). Under conflict, all five sampled answers still
+agree on 78\% of questions. Although it abstains more often (26\% ``unknown'' vs.\ 9\%), an abstention does
+not say whether, or where, the sources disagree. We study the step that any remedy needs first: given a
+question and its retrieved documents, \emph{decide whether the documents give conflicting answers, and if so,
+which document supports which answer}. Deciding which side is right is a separate task, outside our scope.
+
+The obvious detector is to ask a language model whether its documents conflict \citep{gokul2025contradiction}.
+A capable model does this well, but we want a detector that runs on a small open model next to the retriever,
+cheaply and without training, and such a model gives almost no signal when asked. On RAMDocs,
+Qwen2.5-1.5B-Instruct separates conflicting from consistent document sets at 0.53 AUROC, where 0.5 is chance.
+We show that the same model still carries the signal in its answer probabilities, and that \emph{measuring}
+the model's answer probabilities extracts it, but simply \emph{asking} does not. We hide random subsets of the
+documents, score every candidate answer under each subset by teacher forcing, and fit a sparse linear model
+whose coefficients estimate each document's average effect on each answer, known as its Banzhaf value
+\citep{banzhaf1965weighted, hammer1992approximations}. Documents that push different answers up are on
+different sides. We ask:
+\begin{enumerate}[label=\textbf{RQ\arabic*}]
+\item \textbf{Detection.} With one small model, does measuring under random masks detect conflicts where
+asking the model fails? How does it compare with other ways of measuring the same model, and with
+sentence-pair NLI?
+\item \textbf{Localization.} Does the effect table put each document on the correct side, and does it beat
+simple baselines?
+\item \textbf{Size and cost.} How does performance of asking vs measuring change with model size, from 0.5B to
+35B parameters?
+\end{enumerate}
+
+%=====================================================================
+\section{Related Work}
+
+\paragraph{Knowledge conflicts in RAG.} Conflicts among retrieved passages are surveyed by
+\citet{xu2024survey}, and recent benchmarks include WikiContradict \citep{hou2024wikicontradict}, ECON
+\citep{jiayang2024econ}, RAMDocs \citep{wang2025ramdocs}, NatConfQA \citep{nachshoni2025natconfqa} and the
+multi-hop MAGIC \citep{lee2025magic}. CONFLICTS \citep{cattan2025conflicts} labels the type of conflict among
+search results and reports that making the generator aware of it improves its responses, which motivates
+detecting the conflict first.
+
+\paragraph{Asking a model.} LLMs can be prompted to validate their context \citep{gokul2025contradiction,
+wang2024resolving}, but are sensitive to prompt formatting \citep{sclar2024quantifying}. Other approaches,
+such as ConflictRAG \citep{wang2026conflictrag}, train a dedicated detector, while we focus strictly on
+training-free methods.
+
+\paragraph{Comparing texts.} NLI models trained on sentence pairs \citep{bowman2015snli, williams2018mnli} can
+flag contradicting passages \citep{jiayang2024econ}, best applied sentence by sentence
+\citep{laban2022summac}. However, they never see the question, so they can flag contradictions the answer does
+not depend on.
+
+\paragraph{Model signals and attribution.} Semantic entropy \citep{kuhn2023semantic} and the runner-up
+probability measure the model's own uncertainty, not disagreement among sources. Context-aware decoding
+\citep{shi2024cad, wang2025adacad} instead contrasts context with parametric memory. ContextCite
+\citep{cohenwang2024contextcite}, TracLLM \citep{wang2025tracllm} and contrastive explanations
+\citep{yin2022contrastive} attribute the \emph{one} output a model produced to parts of its context. We
+attribute \emph{every} competing answer at once and localize the conflicting documents whose effects point at
+different answers. Figure~\ref{fig:sees} contrasts the document subsets each approach reads.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\columnwidth]{figures/figure1_what_each_sees.pdf}
+\caption{Which subsets of a three-document question each approach reads. Filled cells mark subsets passed in a
+prompt, while hatched cells mark pairs that NLI compares without the question. Random masks cover every
+combination for three documents and still estimate each document's average effect when $p$ is larger.}
+\label{fig:sees}
+\end{figure}
+
+%=====================================================================
+\section{Method}
+\label{sec:method}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.92\textwidth]{figures/figure2_method.pdf}
+\caption{The method on RAMDocs question 73. Top: with all three documents, Qwen2.5-7B answers ``Modernist'' in
+5 of 5 samples. Bottom: (1) random subsets of the documents are kept; (2) Qwen2.5-1.5B scores each candidate
+answer under each subset by teacher forcing; (3) a linear fit over all subsets gives each document's push on
+each answer. Documents 1 and 2 push ``Baroque'' and document 3 ``Modernist''. The output is the conflict score
+$M_2$ (Section~\ref{sec:method}): the summed push of the documents on the weaker side, here documents 1 and 2
+($4.7+5.1\approx9.7$ nats).}
+\label{fig:overview}
+\end{figure*}
+
+Figure~\ref{fig:overview} walks through our method on a question. A question $q$ comes with documents
+$D_1,\dots,D_p$. A mask $v\in\{0,1\}^p$ keeps a subset of them, and $C(v)$ is the prompt context built from
+the retained documents in their original order. Our method draws 64 random masks to get 64 subsets of
+documents, and detection uses $M_2$ (as described below).
+
+\paragraph{Candidate answers.} A generator model answers from: each document alone, from the full context, and
+once without any documents. Answers are clustered by bidirectional entailment, nested answers merge, and
+\texttt{unknown} is added, giving at most six candidates $A_1,\dots,A_K$ (Appendix~\ref{app:details}). Yes/no
+questions use Yes, No and \texttt{unknown}.
+
+\paragraph{Scoring under random masks.} We draw $n=64$ masks with every coordinate
+i.i.d.\ Bernoulli($\tfrac12$). For each mask, the scorer, a small model $\theta$, reads the instruction, the
+kept documents and the question, and we read off the log-probability of each candidate's tokens, followed by
+the end-of-turn token, by teacher forcing:
+\begin{equation}
+f_k(v)=\sum_{t=1}^{T_k}\log p_\theta\big(a_{k,t}\mid q, C(v), a_{k,<t}\big).
+\end{equation}
+Because this is scoring rather than generation, $f_k(v)$ is deterministic and remains defined even for answers
+the model would never produce.
+
+\paragraph{The effect table.} We want each document's effect on each answer, averaged over the contexts it can
+appear in:
+\begin{equation}
+\phi_{s,k}=\mathbb{E}_{v_{-s}}\big[f_k(v_{-s},1)-f_k(v_{-s},0)\big],
+\end{equation}
+where $v_{-s}$ is a random mask over the other documents. This is the Banzhaf value of document $s$ for answer
+$k$. With i.i.d.\ Bernoulli($\tfrac12$) masks, a linear regression of $f_k$ on $v$ estimates it
+\citep{hammer1992approximations, wang2023databanzhaf}. We fit a lasso \citep{tibshirani1996lasso} with
+$\alpha=0.05$, which zeroes effects below about 0.2 nats and shrinks the rest, and add the centered size term
+$(|v|-p/2)^2$ to absorb a model's preference for short or long prompts (a linear $|v|$ term would be the sum
+of the mask columns and could not be separated from them). The coefficients form the table
+$W\in\mathbb{R}^{p\times K}$, in nats. Unlike single-document deletion, averaging over subsets properly
+credits redundant documents that state the same answer. Removing either one alone changes nothing, but each
+matters whenever the other is absent.
+
+\paragraph{Reading conflict and sides.}
+\label{sec:readout}
+Each row of $W$ shows how one document moves every candidate answer, so the table can be read in three steps.
+First, each document $s$ takes the side of the answer it raises most, $a(s)=\arg\max_k W_{s,k}$, ignoring
+\texttt{unknown}. Second, we measure how strongly it takes that side with a strength $d_s\ge 0$, defined in
+one of three ways chosen on the validation split: the margin between the document's two largest entries, the
+range of its row ($\max_k W_{s,k}-\min_k W_{s,k}$), or its push toward its own answer ($\max(W_{s,a(s)},0)$).
+A document whose strength is at most a threshold $\tau$ takes no side. Third, we sum the strengths on each
+side to obtain the support $m_k=\sum_{s:\,a(s)=k}d_s$ for answer $k$. We sort the supports in descending
+order, $M_1\ge M_2\ge\dots$. Because a conflict needs at least two answers with support, our conflict score is
+$M_2$, the support for the second-strongest side. This score is zero whenever all supporting documents agree
+on one answer. We also report the split ratio $\rho=M_2/M_1$ (0 one-sided, 1 evenly split). Its rank
+correlation with the labelled balance of sources is near zero, so we do not use it as a measure of conflict
+strength. Finally, the assignments $a(s)$ form the localization output, identifying which document supports
+which answer.
+
+%=====================================================================
+\section{Experimental Setup}
+\label{sec:setup}
+
+\paragraph{Data.} \textbf{RAMDocs} \citep{wang2025ramdocs} has 500 questions with 1--12 short web documents
+(median 5), each labelled correct, misinformation or noise with the answer it supports. A question is a
+conflict when its non-noise documents give two or more answers (428 conflicts, 72 not). Because 72 natural
+negatives are few, we add one \emph{clean twin} per conflict question: the same question with only the
+documents of its best-supported answer and the noise. A twin has fewer documents than its conflict question,
+so the matched AUROC never compares the two. A seed-0 split leaves 343 test conflicts against 57 natural
+negatives and 343 twins (100 questions for validation). Each test twin also gets an \emph{injected} version
+with two invented documents that contradict each other on an unrelated topic. \textbf{NatConfQA}
+\citep{nachshoni2025natconfqa} contributes 588 yes/no questions (180 conflicts) with about six paragraphs of
+250 words each, where conflicts are often implied. Holding out 30\% of topics for validation leaves 127 test
+conflicts and 315 negatives.
+
+\paragraph{Models.} Scorers are Qwen2.5-Instruct at 0.5B, 1.5B, 3B and 7B parameters \citep{qwen2024qwen25},
+run in bf16 with Hugging Face Transformers, and Qwen3.5-35B-A3B \citep{qwen2026qwen35}, a mixture of experts
+with about 3B active parameters, run on vLLM \citep{kwon2023vllm}. The 1.5B model is our main scorer.
+
+\paragraph{Baselines.} All baselines are training-free and are scored on the same questions as our method:
+\begin{itemize}
+\item \textbf{Ask the model.} The scorer reads all documents and the question ``Do the documents give
+conflicting answers to this question? Answer Yes or No.'' We use $\log p(\text{Yes})-\log p(\text{No})$ as the
+conflict score; this baseline does not localize sides.
+\item \textbf{Delete one document at a time.} Our read-outs applied to
+$W^{\text{del}}_{s,k}=f_k(\mathbf{1})-f_k(\mathbf{1}-e_s)$, the change in each answer's log-probability when
+document $s$ is removed from the full set ($\mathbf{1}$ keeps every document and $e_s$ marks document $s$).
+\item \textbf{Read each document alone.} The scorer reads each document by itself. Its detection score is the
+highest probability that any candidate other than the full-context favourite reaches across the $p$
+single-document prompts and the full-context prompt. For localization, each document's side is its top answer.
+\item \textbf{Uncertainty.} We test the scorer's runner-up candidate probability given all documents and the
+semantic entropy of the 7B generator's five full-context samples \citep{kuhn2023semantic}, neither of which
+localizes sides. (We also report the generator's per-document answers in Appendix~\ref{app:tables}.)
+\item \textbf{Sentence-pair NLI.} DeBERTa-v3-large \citep{he2023debertav3} scores every pair of sentences from
+different documents (up to 12 per document). We take the highest contradiction probability as the conflict
+score and group documents into sides by contradiction (Appendix~\ref{app:details}). It does not see the
+question.
+\end{itemize}
+
+\paragraph{Metrics.} Detection uses AUROC matched on the number of documents. With conflicting questions $P$,
+negatives $N$, scores $s$ and document counts $n(\cdot)$, let $P_c=\{i\in P: n(i)=c\}$ and define $N_c$
+analogously. Then
+\begin{equation}
+\mathrm{AUROC}_{\text{m}}=\frac{\sum_c\sum_{i\in P_c}\sum_{j\in N_c}\kappa(s_i,s_j)}{\sum_c|P_c|\,|N_c|},
+\end{equation}
+with $\kappa(a,b)=\mathbf{1}(a>b)+\tfrac12\mathbf{1}(a=b)$. Conflicting questions have more documents, so
+counting documents alone scores 0.83 unmatched on RAMDocs and exactly 0.5 matched. Conflicts at document
+counts with no same-size negative (61 of 343, 18\%, mainly the largest sets) do not enter the matched AUROC.
+Localization uses side F1 over the documents $d$ of test conflicts, with gold side $g_d$ (the candidate whose
+text matches the document's labelled answer, or none) and predicted side $\hat g_d$:
+\begin{equation}
+\mathrm{F1}_{\text{side}}=\frac{2\,\mathrm{TP}}{2\,\mathrm{TP}+\mathrm{FP}+\mathrm{FN}},
+\end{equation}
+where a true positive is $\hat g_d=g_d\neq\varnothing$, a false negative is $g_d\neq\varnothing$ with
+$\hat g_d\neq g_d$, and a false positive is any side given that differs from $g_d$. Because NLI forms groups
+without naming answers, we map each question's predicted groups one-to-one onto its gold sides with the
+Hungarian algorithm before counting (``group-matched'' side F1), for every method. The injection control
+reports false-alarm rates on clean and injected twins at each method's threshold, chosen on validation data by
+Youden's $J$.
+
+\paragraph{Selection and statistics.} Each method's read-out settings (score normalization, strength
+definition, $\tau$) are chosen on the validation split and reported on test. Intervals are 95\% bootstrap
+intervals (1{,}000 draws) over base questions: a RAMDocs question with its twin, or a NatConfQA topic, since
+questions on a topic share paragraphs. Differences between methods use the same draws.
+
+\paragraph{Compute.} Scoring ran on four RTX PRO 6000 GPUs and two RTX 4090s, with vLLM servers hosting the
+35B-A3B model. The runs reported here took about 7 hours.
+
+%=====================================================================
+\section{Results}
+\label{sec:results}
+
+\begin{table*}[t]
+\centering\small
+\begin{tabular}{lcccc}
+\toprule
+Qwen2.5-1.5B, read as & Detection AUROC & Side F1 & False alarms (clean $\to$ unrelated) & Sides \\
+\midrule
+\inputtab{tables/table1_same_model.tex}
+\bottomrule
+\end{tabular}
+\caption{One small model read in different ways (RAMDocs test; 343 conflicts, 57 natural negatives, 343
+twins). False alarms: share of clean twins flagged, then of the same twins with two unrelated contradicting
+documents added. $^a$Detection: answer probabilities per document; sides: each document's top answer. $^b$Does
+not use the scorer.}
+\label{tab:same-model}
+\end{table*}
+
+\subsection{Asking vs.\ measuring the same model (RQ1)}
+
+Table~\ref{tab:same-model} compares different ways of extracting conflict signals from Qwen2.5-1.5B-Instruct.
+Asked directly, the model detects conflicts at only 0.53 AUROC, barely above chance. Measuring it with random
+masks raises AUROC to 0.81, a gain of 0.28 [0.22, 0.34]. This advantage holds across all small scales
+(Figure~\ref{fig:size}, left), reaching 0.81 vs.\ 0.61 at 0.5B and 0.80 vs.\ 0.56 at 3B.
+
+Measuring the model in other ways works too. Deleting one document at a time (0.81) and the answer
+probabilities per document (0.83, $+0.02$ [$-0.01$, $+0.05$]) tie with the masks. The runner-up probability is
+lower (0.76, $-0.04$ [$-0.09$, $-0.001$]), sentence-pair NLI drops further (0.66, $-0.15$ [$-0.20$, $-0.09$]),
+and semantic entropy of the generator's samples scores 0.57 (Appendix~\ref{app:tables}). Misinformation and
+ambiguity conflicts are detected alike (0.81 and 0.80; Appendix~\ref{app:details}).
+
+On NatConfQA every small-model signal is weak (Figure~\ref{fig:size}, right). Asking scores below chance at
+1.5B (0.35) and 3B (0.45). Our masks reach 0.56 and 0.67, while the runner-up probability outperforms both
+(0.69 and 0.75).
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/figure3_by_size.pdf}
+\caption{Asking vs.\ measuring the same model, by model size (matched AUROC, 95\% intervals).}
+\label{fig:size}
+\end{figure*}
+
+\subsection{Localization (RQ2)}
+
+Asking gives one score per question and cannot say which document is on which side. Our masks place documents
+on the correct side with side F1 0.80 [0.78, 0.82], ahead of single-document deletion at 0.63 (0.17 [0.15,
+0.19] lower) and NLI at 0.57 (Table~\ref{tab:same-model}). As a trivial baseline, putting every document in
+one group scores 0.47. As Section~\ref{sec:method} predicts, the gap to deletion comes from redundant
+documents. On documents whose answer another document also states, masks reach 0.78 compared to 0.62 for
+deletion, whereas on documents that uniquely support their answer the two are close (0.97 and 0.95).
+
+\begin{table}[t]
+\centering\small
+\setlength{\tabcolsep}{5pt}
+\begin{tabular}{lccc}
+\toprule
+Scorer & Masks (ours) & Doc.\ alone & Delete one \\
+\midrule
+& \multicolumn{3}{c}{detection AUROC / side F1} \\
+\midrule
+\inputtab{tables/table2_sidef1_by_size.tex}
+\bottomrule
+\end{tabular}
+\caption{Detection (matched AUROC) / side F1 by scorer, RAMDocs test. ``Doc.\ alone'': the same model reading
+one document at a time. NLI: 0.66 / 0.57.}
+\label{tab:both}
+\end{table}
+
+Table~\ref{tab:both} compares the methods that give sides at every size. The masks stay at 0.78--0.81
+detection and 0.79--0.81 side F1. Deletion matches our detection AUROC but localizes at only 0.63--0.68.
+Reading each document alone needs fewer prompts ($p+1$ rather than 64) and matches or beats masks at 1.5B, 7B
+and 35B-A3B (side F1 0.83, 0.79 and 0.82), yet its localization drops at 0.5B (0.72, $-0.07$ [$-0.09$,
+$-0.05$]) and 3B (0.77, $-0.03$ [$-0.04$, $-0.01$]). Thus, while not the top method at every scale, random
+masks are the only approach that stays reliable on both tasks across all five sizes.
+
+\subsection{Contradictions unrelated to the question}
+
+A detector that never sees the question fires on any contradiction. When two unrelated contradicting documents
+are added to clean twins, NLI's false-alarm rate more than doubles (0.31 to 0.67), while ours moves from 0.15
+to 0.18 (Table~\ref{tab:same-model}). As a threshold-free check, telling injected twins from clean ones gives
+AUROC 0.74 for NLI and 0.55 for our masks, where 0.5 would mean no effect.
+
+\subsection{Model size and cost (RQ3)}
+\label{sec:size}
+
+Asking improves sharply with size and measuring does not (Figure~\ref{fig:size}). On RAMDocs, asking the same
+model overtakes measuring between 3B and 7B. On NatConfQA asking is ahead at 7B, but not significantly
+($+0.08$ [$-0.04$, $+0.19$]), and clearly ahead at 35B-A3B. Asking the 7B generator only manages to tie our
+1.5B random masks method ($+0.02$ [$-0.01$, $+0.06$]). Moreover, our method does not need a 7B generator
+model. When the 1.5B model lists its own candidates, random masks still achieve 0.78 [0.75, 0.82] detection
+AUROC and 0.77 [0.75, 0.79] side F1, compared to 0.53 for asking it.
+
+Measuring does cost more than asking. On one RTX 4090, a RAMDocs question takes 2.5\,s with 64 masks, compared
+to 0.05\,s for asking.
+
+%=====================================================================
+\section{Analysis and Discussion}
+\label{sec:discussion}
+
+\paragraph{What the results say.} A small model's answer probabilities carry a conflict signal that it cannot
+report when asked (RQ1), and only random masks also localize consistently across all five model sizes (RQ2).
+Measuring works better below 7B, while asking is stronger for detection from 7B upward (RQ3).
+
+\paragraph{Where the method falls short.}
+\begin{itemize}
+\item \textbf{Detection alone is not unique to the masks.} RAMDocs documents state their answers alone, so
+reading them one at a time detects conflicts just as well. Subset combinations should matter when a document
+supports a side only alongside others, which these benchmarks do not test.
+
+\item \textbf{NatConfQA is hard for every small-model signal.} Conflicts are implied and answers are yes/no,
+so hiding one paragraph rarely moves P(Yes). The read-out chosen on validation is also unstable, giving 0.60
+on test for the 7B scorer vs.\ 0.66 with the setting from our initial 32-mask run.
+\item \textbf{Candidate recall caps everything.} An answer missing from the candidate list cannot be scored.
+The 7B generator's candidate lists capture both sides for 90\% of test conflicts, and the 1.5B model's own
+lists capture 92\%.
+\end{itemize}
+
+\paragraph{Limitations.} The method needs all documents to fit in the context window, and teacher-forced
+scoring needs open weights. RAMDocs has only 57 natural test negatives, so we rely on constructed twins. Four
+of our five scorers share one family, and the public benchmarks may be in training data.
+
+%=====================================================================
+\section{Conclusion}
+
+A small open model gives almost no signal when asked directly whether its documents conflict. Measured under
+random document subsets, however, the same 1.5B model detects conflicts at 0.81 AUROC (vs.\ 0.53 for asking)
+on RAMDocs and places documents on their correct side with 0.80 F1. Simpler measurements match it at some
+sizes, but only random masks hold up on both tasks across every scale we tested. For a small model, measure
+rather than ask. For a capable one, asking is enough.
+
+%=====================================================================
+\section*{Looking Forward}
+
+\textbf{One month.} We would build conflicts that appear only when documents are combined, where averaging
+over subsets should beat reading documents one at a time, and re-check RAMDocs labels by hand. \textbf{Three
+months.} A hybrid pipeline could prompt a capable model to flag conflicts and run small-model mask attribution
+only on flagged queries to localize disagreeing documents. \textbf{Six months.} We would resolve conflicts
+with source metadata and test with users whether seeing the sides helps.
+
+%=====================================================================
+\bibliography{references}
+
+\clearpage
+\onecolumn
+\appendix
+
+\section{Motivation Measurement}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.7\textwidth]{figures/figure4_motivation.pdf}
+\caption{Answers of Qwen2.5-7B-Instruct on the 241 RAMDocs questions with planted misinformation (5 samples
+per question, temperature 0.7). Removing the conflict (keeping one answer's documents and the noise documents)
+raises the share of correct answers (matching any gold answer) from 57\% to 84\%.}
+\label{fig:motivation}
+\end{figure}
+
+\section{Full Detection Results}
+\label{app:tables}
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{lccccc}
+\toprule
+Method & 0.5B & 1.5B & 3B & 7B & 35B-A3B \\
+\midrule
+\inputtab{tables/tableC_ramdocs.tex}
+\bottomrule
+\end{tabular}
+\caption{RAMDocs, matched AUROC on test (343 conflicts against 57 natural negatives and 343 clean twins; 61
+conflicts have no negative of the same size and do not enter the matched AUROC). ``Opposition'' is a third
+read-out of the effect table: for each pair of answers, the smaller of the total push toward one over the
+other and the reverse, maximized over pairs. Methods that use only the 7B generator or no LLM do not depend on
+the scorer.}
+\end{table}
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{lccccc}
+\toprule
+Method & 0.5B & 1.5B & 3B & 7B & 35B-A3B \\
+\midrule
+\inputtab{tables/tableC_natconfqa.tex}
+\bottomrule
+\end{tabular}
+\caption{NatConfQA, matched AUROC on test (127 conflicts against 315 negatives). The 0.5B and 3B columns come
+from a separate run of the same pipeline and evaluation code, without NLI.}
+\end{table}
+
+\section{Implementation Details}
+\label{app:details}
+
+\paragraph{Data.} From NatConfQA we use the 588 yes/no questions, because their candidates follow from the
+question type, so no generator is needed. RAMDocs ids follow the dataset's row order, and the validation split
+uses a seed-0 permutation.
+
+\paragraph{Models.} Hugging Face Hub IDs: \texttt{Qwen/Qwen2.5-0.5B-Instruct},
+\texttt{Qwen/Qwen2.5-1.5B-Instruct}, \texttt{Qwen/Qwen2.5-3B-Instruct}, \texttt{Qwen/Qwen2.5-7B-Instruct}
+(also the candidate generator), \texttt{Qwen/Qwen3.5-35B-A3B} (bf16, served with vLLM), and
+\texttt{cross-encoder/nli-deberta-v3-large} for answer clustering and the NLI baseline.
+
+\paragraph{Prompts.} Scoring and per-document answers use: ``Answer the question using the documents below.
+Reply with only the short answer (a few words), no explanation. If the documents do not contain the answer,
+reply `unknown'.'' followed by the kept documents, each introduced by ``Document:'', and the question. The
+listing prompt asks for every distinct answer in the documents, one per line. The judge prompt is given in
+Section~\ref{sec:setup}. Chat templates are applied with thinking turned off for Qwen3.5.
+
+\paragraph{Candidates.} Qwen2.5-7B-Instruct answers greedily from each document alone, samples five answers
+from the full context at temperature 0.7 (the same samples give semantic entropy), lists every distinct answer
+once, and answers once without documents. Answers are normalized (lowercase, articles and punctuation removed)
+and clustered with \texttt{cross-encoder/nli-deberta-v3-large}: each answer is wrapped as ``question answer.''
+and joins the first cluster it entails in both directions. Otherwise, it joins a cluster related in one
+direction only if exactly one cluster is, so nested answers merge while a vague answer that fits two clusters
+stays separate. The six best-supported clusters are kept, plus \texttt{unknown} (4.0 answers per question on
+average). These lists contain at least two labelled answers for 90\% of RAMDocs test conflicts (recall of
+labelled answers 0.91). In the self-candidate run (Section~\ref{sec:size}) the 1.5B scorer lists its own
+candidates with the same procedure.
+
+\paragraph{Scoring and fit.} We draw 64 masks per question, seeded per question, across all scorers including
+35B-A3B on vLLM. The lasso is scikit-learn's \texttt{Lasso} with an intercept, $\alpha=0.05$ and the size
+term, fit separately for each candidate. Read-out grid: scores raw or normalized over the candidates; strength
+$d_s$ as the range of the document's row ($\max_k W_{s,k}-\min_k W_{s,k}$), its margin over its runner-up, or
+its positive push ($\max(W_{s,a(s)},0)$); $\tau\in\{0,0.5,1,2\}$ for detection and $\{0,0.5,1,2,4\}$ for side
+F1. Table~\ref{tab:settings} lists the settings chosen on the validation split. With the 1.5B scorer and
+$M_2$, matched AUROC is \inputtab{tables/tableD_sweep.tex} masks.
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{lll}
+\toprule
+Scorer & Detection ($M_2$): scores, strength, $\tau$ & Side F1: strength, $\tau$ \\
+\midrule
+\inputtab{tables/tableD_settings.tex}
+\bottomrule
+\end{tabular}
+\caption{Read-out settings chosen on the RAMDocs validation split for our masks.}
+\label{tab:settings}
+\end{table}
+
+\paragraph{Side F1.} A document's gold side is the candidate whose text matches its labelled answer under a
+lenient match (equal after normalization, one contained in the other, or token F1 $\ge 0.5$). Noise documents
+and documents whose answer is not among the candidates have no gold side. Group matching is done per question.
+NLI groups: the most contradictory document pair seeds two groups, and every other document joins the group
+opposite the seed it contradicts more, if that contradiction probability passes a threshold chosen on
+validation data.
+
+\paragraph{Twins and injected documents.} A clean twin keeps the documents of the gold answer with the most
+supporting documents, plus all noise documents. An injected twin adds two invented documents about one of 12
+fictional landmarks that contradict each other on a year, a count or an architect, each padded with a filler
+sentence, at random positions.
+
+\paragraph{Further analyses (1.5B scorer, RAMDocs test).} Table~\ref{tab:analyses} splits the 343 test
+conflicts into 196 with at least one misinformation document and 147 legitimate multi-answer conflicts, and
+splits side F1 by whether a document's answer is also stated by another document. Deletion loses most on
+redundant documents, as the redundancy argument predicts.
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{lcccccc}
+\toprule
+& \multicolumn{2}{c}{Detection AUROC} & \multicolumn{4}{c}{Side F1 (group-matched)} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-7}
+Method & Misinfo. & Ambiguity & Misinfo. & Ambiguity & Redundant & Sole support \\
+\midrule
+\inputtab{tables/tableD_analyses.tex}
+\bottomrule
+\end{tabular}
+\caption{Detection and side F1 by conflict type and by redundancy. ``Each document alone'': answer
+probabilities for detection, its answers for sides. ``Redundant'': documents whose answer another document
+also states; ``sole support'': documents that are their answer's only support. ``All documents in one group''
+is a trivial floor.}
+\label{tab:analyses}
+\end{table}
+
+\paragraph{Failure cases.} The most common miss is upstream of the masks: in about one test conflict in ten
+the candidate list holds fewer than two labelled answers, so no document can push the missing side. A second
+is labelling: some documents labelled correct are page boilerplate that never states the answer, and some
+noise documents describe a same-name entity and do push an answer. Both issues hurt side F1.
+
+\paragraph{Code.} Our code is available at
+\url{https://github.com/Thakur-Atharva/CS577-Trust-Issues-RAG}. The repository contains the pipeline, the
+evaluation and the scripts that build every table and figure in this report, and its \texttt{setup.sh}
+installs the environment with uv. Its README explains how to reproduce all of our results.
+
+\section{AI Usage Disclosure}
+In this work, we used generative AI tools for formulating mathematical claims, refining hypotheses, getting
+feedback on experimental setup, implementing methods, creating negative examples in our dataset, and data
+analysis. We did not use generative AI tools for generating synthetic datasets, developing theoretical models,
+interpreting results, or cleaning datasets. The remaining tasks with required disclosure do not apply to this
+work. We also used generative AI tools to create scientific figures, write code, create artifacts, conduct
+literature review, identify research gaps, identify relevant literature, format references, suggest a
+structure for this report, draft parts of this report. We reviewed all AI-assisted work. We read the abstract
+of each citation to verify relevance, all group members tested/reviewed the AI generated code, and we reread
+the report from start-to-end, accounting for how each metric was calculated. We take responsibility for the
+final content of this work, including any text, claims, or artifacts produced with the aid of generative AI.
+
+\end{document}
+
