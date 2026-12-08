@@ -193,3 +193,20 @@ report/                          the report: PDF, LaTeX source, and the tables a
 ## License
 
 The code is released under the MIT License (see `LICENSE`).
+
+## Citation
+
+If you use this code or build on our method, please cite our report:
+
+```bibtex
+@techreport{agrawal2026trustissues,
+  author      = {Agrawal, Kaivalya and Thakur, Atharva and Khandelwal, Devansh},
+  title       = {Trust Issues: Pinpointing Where Retrieved Evidence Disagrees},
+  institution = {Purdue University},
+  year        = {2026},
+  url         = {https://github.com/Thakur-Atharva/CS577-Trust-Issues-RAG}
+}
+```
+
+The same citation is in `CITATION.cff`, which GitHub uses for the "Cite this repository" button in the
+sidebar of the repository page. The button gives the citation in BibTeX and APA formats.

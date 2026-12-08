@@ -1,0 +1,35 @@
+cff-version: 1.2.0
+message: "If you use this code or build on our method, please cite our report as below."
+title: "Trust Issues: Pinpointing Where Retrieved Evidence Disagrees"
+type: software
+authors:
+  - family-names: Agrawal
+    given-names: Kaivalya
+    affiliation: Purdue University
+  - family-names: Thakur
+    given-names: Atharva
+    affiliation: Purdue University
+  - family-names: Khandelwal
+    given-names: Devansh
+    affiliation: Purdue University
+repository-code: "https://github.com/Thakur-Atharva/CS577-Trust-Issues-RAG"
+license: MIT
+keywords:
+  - retrieval-augmented generation
+  - knowledge conflicts
+  - conflict detection
+  - attribution
+preferred-citation:
+  type: report
+  title: "Trust Issues: Pinpointing Where Retrieved Evidence Disagrees"
+  authors:
+    - family-names: Agrawal
+      given-names: Kaivalya
+    - family-names: Thakur
+      given-names: Atharva
+    - family-names: Khandelwal
+      given-names: Devansh
+  institution:
+    name: Purdue University
+  year: 2026
+  url: "https://github.com/Thakur-Atharva/CS577-Trust-Issues-RAG"
